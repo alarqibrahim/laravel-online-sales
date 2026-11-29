@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Category;
 use App\Models\Product;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -99,14 +100,21 @@ class AdminProductController extends Controller
 
     public function destroy(Product $product): RedirectResponse
     {
-        if ($product->image) {
-            Storage::disk('public')->delete($product->image);
+        try {
+            $imagePath = $product->image;
+            $product->delete();
+
+            if ($imagePath) {
+                Storage::disk('public')->delete($imagePath);
+            }
+
+            return redirect()
+                ->route('admin.products.index')
+                ->with('success', 'Produk berhasil dihapus.');
+        } catch (QueryException) {
+            return redirect()
+                ->route('admin.products.index')
+                ->with('error', 'Produk tidak dapat dihapus karena masih memiliki riwayat stok/transaksi. Silakan nonaktifkan produk jika ingin menyembunyikannya dari katalog.');
         }
-
-        $product->delete();
-
-        return redirect()
-            ->route('admin.products.index')
-            ->with('success', 'Produk berhasil dihapus.');
     }
 }

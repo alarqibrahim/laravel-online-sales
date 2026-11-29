@@ -1,91 +1,68 @@
 @extends('layouts.app')
 
-@section('title', 'Pesanan Saya')
+@section('title', 'Transaksi')
 
 @section('content')
+    <h1>Transaksi</h1>
 
-<div class="container">
+    <div class="card">
+        <form class="row" method="GET">
+            <input
+                class="input"
+                style="max-width:280px"
+                type="text"
+                name="q"
+                value="{{ request('q') }}"
+                placeholder="Kode / pelanggan"
+            >
 
-    <h1>Pesanan Saya</h1>
+            <select name="status">
+                <option value="">Semua status</option>
+                @foreach (['pending', 'confirmed', 'processed', 'shipped', 'completed', 'cancelled'] as $status)
+                    <option value="{{ $status }}" @selected(request('status') === $status)>
+                        {{ ucfirst($status) }}
+                    </option>
+                @endforeach
+            </select>
 
-    {{-- Tabel Daftar Pesanan --}}
-    <div class="table-scroll">
-
-        <table>
-
-            <thead>
-                <tr>
-                    <th>Kode Pesanan</th>
-                    <th>Tanggal</th>
-                    <th>Total Pembayaran</th>
-                    <th>Status</th>
-                    <th>Aksi</th>
-                </tr>
-            </thead>
-
-            <tbody>
-
-                @forelse($orders as $order)
-
-                    <tr>
-
-                        {{-- Kode Pesanan --}}
-                        <td>
-                            {{ $order->code }}
-                        </td>
-
-                        {{-- Tanggal Pesanan --}}
-                        <td>
-                            {{ $order->ordered_at
-                                ? $order->ordered_at->format('d-m-Y H:i')
-                                : '-' }}
-                        </td>
-
-                        {{-- Total Pembayaran --}}
-                        <td>
-                            Rp{{ number_format(
-                                $order->grand_total,
-                                2,
-                                ',',
-                                '.'
-                            ) }}
-                        </td>
-
-                        {{-- Status Pesanan --}}
-                        <td>
-                            {{ strtoupper($order->status) }}
-                        </td>
-
-                        {{-- Detail Pesanan --}}
-                        <td>
-                            <a href="{{ route('orders.show', $order) }}">
-                                Detail
-                            </a>
-                        </td>
-
-                    </tr>
-
-                @empty
-
-                    <tr>
-                        <td colspan="5">
-                            Belum ada pesanan.
-                        </td>
-                    </tr>
-
-                @endforelse
-
-            </tbody>
-
-        </table>
-
+            <button class="btn" type="submit">Filter</button>
+        </form>
     </div>
 
-    {{-- Navigasi Halaman --}}
-    <div style="margin-top: 18px;">
+    <div class="card">
+        <div class="table-scroll">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Kode</th>
+                        <th>Pelanggan</th>
+                        <th>Tanggal</th>
+                        <th>Total</th>
+                        <th>Status</th>
+                        <th>Aksi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse ($orders as $order)
+                        <tr>
+                            <td>{{ $order->code }}</td>
+                            <td>{{ $order->user->name ?? '-' }}</td>
+                            <td>{{ $order->ordered_at?->format('d-m-Y H:i') ?? '-' }}</td>
+                            <td>Rp{{ number_format($order->grand_total, 2, ',', '.') }}</td>
+                            <td>{{ strtoupper($order->status) }}</td>
+                            <td>
+                                <a href="{{ route('orders.show', $order) }}">Detail</a>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="6">Belum ada data transaksi.</td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+
         {{ $orders->links() }}
     </div>
-
-</div>
-
 @endsection

@@ -5,6 +5,8 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\AdminProductController;
+use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\StockController;
 use App\Http\Controllers\Admin\ShippingServiceController;
 use App\Http\Controllers\ProductCatalogController;
@@ -57,11 +59,12 @@ Route::post('/logout', [AuthController::class, 'logout'])
 
 
 // ==================================================
-// ROUTE KERANJANG
+// ROUTE KERANJANG, CHECKOUT & PESANAN PELANGGAN
 // ==================================================
 
 Route::middleware(['auth', 'role:customer'])->group(function () {
 
+    // Keranjang
     Route::get('/keranjang', [CartController::class, 'index'])
         ->name('cart.index');
 
@@ -75,10 +78,7 @@ Route::middleware(['auth', 'role:customer'])->group(function () {
         ->name('cart.destroy');
 
 
-    // ==================================================
-    // ROUTE CHECKOUT
-    // ==================================================
-
+    // Checkout
     Route::get('/checkout', [CheckoutController::class, 'index'])
         ->name('checkout.index');
 
@@ -86,10 +86,7 @@ Route::middleware(['auth', 'role:customer'])->group(function () {
         ->name('checkout.store');
 
 
-    // ==================================================
-    // ROUTE PESANAN PELANGGAN
-    // ==================================================
-
+    // Pesanan Pelanggan
     Route::get('/pesanan', [CustomerOrderController::class, 'index'])
         ->name('orders.index');
 
@@ -109,9 +106,28 @@ Route::prefix('admin')
     ->group(function () {
 
         // Dashboard
-        Route::get('/dashboard', function () {
-            return redirect()->route('admin.categories.index');
-        })->name('dashboard');
+        Route::get('/', [DashboardController::class, 'index'])
+            ->name('dashboard');
+
+        Route::get('/dashboard', [DashboardController::class, 'index'])
+            ->name('dashboard.index');
+
+
+        // Transaksi / Pesanan Admin
+        Route::get('/orders', [AdminOrderController::class, 'index'])
+            ->name('orders.index');
+
+        Route::get('/orders/{order}', [AdminOrderController::class, 'show'])
+            ->name('orders.show');
+
+        Route::patch('/orders/{order}/confirm', [AdminOrderController::class, 'confirm'])
+            ->name('orders.confirm');
+
+        Route::patch('/orders/{order}/status', [AdminOrderController::class, 'updateStatus'])
+            ->name('orders.status');
+
+        Route::patch('/orders/{order}/cancel', [AdminOrderController::class, 'cancel'])
+            ->name('orders.cancel');
 
 
         // Kategori
