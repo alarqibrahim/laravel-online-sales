@@ -23,4 +23,4 @@ return new class extends Migration
     { 
         Schema::dropIfExists('shipping_services'); 
     } 
-}; 
+};
