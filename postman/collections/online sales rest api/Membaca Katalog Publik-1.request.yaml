@@ -1,0 +1,12 @@
+$kind: http-request
+name: Membaca Katalog Publik
+url: "{{base_url}}/products?q=mouse&min_price=50000&max_price=500000&ready=1&so\
+  rt=price_asc"
+method: GET
+queryParams:
+  q: mouse
+  min_price: "50000"
+  max_price: "500000"
+  ready: "1"
+  sort: price_asc
+order: 2000
