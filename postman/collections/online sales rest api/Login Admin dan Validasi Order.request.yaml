@@ -1,0 +1,21 @@
+$kind: http-request
+url: http://127.0.0.1:8000/api/v1/auth/login
+method: POST
+body:
+  type: json
+  content: "{\r
+
+    \  \"email\": \"admin@example.com\",\r
+
+    \  \"password\": \"password123\",\r
+
+    \  \"device_name\": \"Postman Admin\"\r
+
+    }"
+scripts:
+  - type: afterResponse
+    code: "const res = pm.response.json();\r
+
+      pm.collectionVariables.set(\"admin_token\", res.access_token);"
+    language: text/javascript
+order: 7000
