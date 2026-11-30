@@ -11,82 +11,39 @@ class ProductCatalogController extends Controller
 {
     public function index(Request $request): View
     {
-        $query = Product::query()
+        $products = Product::query()
             ->with('category')
-            ->where('is_active', true);
+            ->active()
+            ->when($request->filled('q'), function ($query) use ($request) {
+                $keyword = $request->string('q')->toString();
+                $query->where(function ($sub) use ($keyword) {
+                    $sub->where('name', 'like', "%{$keyword}%")
+                        ->orWhere('sku', 'like', "%{$keyword}%");
+                });
+            })
+            ->when($request->filled('category'), fn ($q) => $q->where('category_id', $request->integer('category')))
+            ->when($request->filled('min_price'), fn ($q) => $q->where('price', '>=', $request->input('min_price')))
+            ->when($request->filled('max_price'), fn ($q) => $q->where('price', '<=', $request->input('max_price')))
+            ->when($request->boolean('ready'), fn ($q) => $q->where('stock', '>', 0));
 
-        if ($request->filled('q')) {
-            $search = $request->string('q')->trim();
-            $query->where('name', 'like', '%' . $search . '%');
-        }
+        match ($request->input('sort')) {
+            'price_asc' => $products->orderBy('price'),
+            'price_desc' => $products->orderByDesc('price'),
+            'name' => $products->orderBy('name'),
+            default => $products->latest(),
+        };
 
-        if ($request->filled('category')) {
-            $category = $request->input('category');
-            $query->where(function ($q) use ($category) {
-                $q->where('category_id', $category)
-                    ->orWhereHas('category', function ($sub) use ($category) {
-                        $sub->where('slug', $category);
-                    });
-            });
-        }
-
-        if ($request->filled('min_price')) {
-            $query->where('price', '>=', (float) $request->input('min_price'));
-        }
-
-        if ($request->filled('max_price')) {
-            $query->where('price', '<=', (float) $request->input('max_price'));
-        }
-
-        if ($request->boolean('in_stock') || $request->boolean('available')) {
-            $query->where('stock', '>', 0);
-        }
-
-        switch ($request->input('sort')) {
-            case 'price_asc':
-            case 'cheap':
-            case 'lowest':
-                $query->orderBy('price', 'asc');
-                break;
-            case 'price_desc':
-            case 'expensive':
-            case 'highest':
-                $query->orderBy('price', 'desc');
-                break;
-            case 'name':
-            case 'name_asc':
-                $query->orderBy('name', 'asc');
-                break;
-            default:
-                $query->latest();
-                break;
-        }
-
-        $products = $query->paginate(12)->withQueryString();
-        $categories = Category::orderBy('name')->get();
-
-        return view('shop.index', compact('products', 'categories'));
+        return view('shop.index', [
+            'products' => $products->paginate(12)->withQueryString(),
+            'categories' => Category::orderBy('name')->get(),
+        ]);
     }
 
-    public function show(string $slug): View
+    public function show(Product $product): View
     {
-        $product = Product::query()
-            ->with('category')
-            ->where('slug', $slug)
-            ->where('is_active', true)
-            ->firstOrFail();
+        abort_unless($product->is_active, 404);
+        $product->load('category');
 
-        $relatedProducts = Product::query()
-            ->with('category')
-            ->where('is_active', true)
-            ->where('id', '!=', $product->id)
-            ->when($product->category_id, function ($q) use ($product) {
-                $q->where('category_id', $product->category_id);
-            })
-            ->latest()
-            ->take(4)
-            ->get();
-
-        return view('shop.show', compact('product', 'relatedProducts'));
+        return view('shop.show', compact('product'));
     }
 }

@@ -1,87 +1,151 @@
 <?php
+
 namespace App\Http\Controllers\Api\V1;
+
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Api\CheckoutApiRequest;
-use App\Http\Resources\OrderResource;
-use App\Models\Order;
-use App\Models\Product;
-use App\Models\ShippingService;
-use App\Models\StockMovement;
-use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+
 class CheckoutController extends Controller
 {
- public function store(CheckoutApiRequest $request): JsonResponse
- {
- $validated = $request->validated();
- $requestedItems = collect($validated['items'])->keyBy('product_id');
- $order = DB::transaction(function () use ($request, $validated, $requestedItems) {
- $shipping = ShippingService::query()
- ->whereKey($validated['shipping_service_id'])
- ->where('is_active', true)
- ->firstOrFail();
- $products = Product::query()
- ->whereIn('id', $requestedItems->keys())
- ->lockForUpdate()
- ->get()
- ->keyBy('id');
- $subtotal = 0;
- foreach ($requestedItems as $productId => $item) {
- $product = $products->get($productId);
- $quantity = (int) $item['quantity'];
- if (! $product || ! $product->is_active || $quantity > $product->stock) {
- throw ValidationException::withMessages([
- 'items' => ["Stok produk ID {$productId} tidak mencukupi atau produk tidak aktif."],
- ]);
- }
- $subtotal += (float) $product->price * $quantity;
- }
- $code = 'ORD-'.now()->format('Ymd').'-'.Str::upper(Str::random(6));
- $order = Order::create([
- 'code' => $code,
- 'user_id' => $request->user()->id,
- 'shipping_service_id' => $shipping->id,
- 'recipient_name' => $validated['recipient_name'],
- 'phone' => $validated['phone'],
- 'address' => $validated['address'],
- 'shipping_courier' => $shipping->courier,
- 'shipping_service' => $shipping->service,
- 'shipping_eta' => $shipping->eta,
- 'subtotal' => $subtotal,
- 'shipping_cost' => $shipping->cost,
- 'grand_total' => $subtotal + (float) $shipping->cost,
- 'status' => 'pending',
- 'ordered_at' => now(),
- ]);
- foreach ($requestedItems as $productId => $item) {
- $product = $products->get($productId);
- $quantity = (int) $item['quantity'];
- $lineTotal = (float) $product->price * $quantity;
- $order->items()->create([
- 'product_id' => $product->id,
-'product_name' => $product->name,
-'price' => $product->price,
-'quantity' => $quantity,
-'subtotal' => $lineTotal,
- ]);
- $product->decrement('stock', $quantity);
- StockMovement::create([
- 'product_id' => $product->id,
-'user_id' => $request->user()->id,
- 'type' => 'OUT',
-'quantity' => $quantity,
-'reference' => $code,
-'note' => 'Checkout melalui REST API',
-'movement_at' => now(),
- ]);
- }
- return $order->load(['items', 'user']);
- });
- return (new OrderResource($order))
- ->additional(['message' => 'Checkout API berhasil. Pesanan menunggu validasi admin.'])
- ->response()
- ->setStatusCode(201);
- }
+    public function store(Request $request)
+    {
+        // 1. Validasi data checkout
+        $data = $request->validate([
+            'recipient_name' => 'required|string|max:120',
+            'phone' => 'required|string|max:30',
+            'address' => 'required|string',
+            'shipping_service_id' => 'required|exists:shipping_services,id',
+            'items' => 'required|array|min:1',
+            'items.*.product_id' => 'required|exists:products,id',
+            'items.*.quantity' => 'required|integer|min:1',
+        ]);
+
+        // 2. Proses checkout menggunakan database transaction
+        $orderId = DB::transaction(function () use ($data, $request) {
+
+            // Ambil layanan pengiriman
+            $shipping = DB::table('shipping_services')
+                ->where('id', $data['shipping_service_id'])
+                ->lockForUpdate()
+                ->first();
+
+            if (!$shipping || !$shipping->is_active) {
+                throw ValidationException::withMessages([
+                    'shipping_service_id' => 'Layanan pengiriman tidak tersedia.',
+                ]);
+            }
+
+            // Hitung total jumlah produk
+            $quantities = [];
+
+            foreach ($data['items'] as $item) {
+                $id = $item['product_id'];
+
+                $quantities[$id] = ($quantities[$id] ?? 0)
+                    + $item['quantity'];
+            }
+
+            // Periksa stok semua produk
+            $products = [];
+            $subtotal = 0;
+
+            foreach ($quantities as $productId => $quantity) {
+                $product = DB::table('products')
+                    ->where('id', $productId)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (!$product || !$product->is_active) {
+                    throw ValidationException::withMessages([
+                        'items' => 'Produk tidak tersedia.',
+                    ]);
+                }
+
+                if ($product->stock < $quantity) {
+                    throw ValidationException::withMessages([
+                        'items' => 'Stok produk tidak mencukupi.',
+                    ]);
+                }
+
+                $products[$productId] = $product;
+                $subtotal += $product->price * $quantity;
+            }
+
+            // 3. Simpan pesanan
+            $orderCode = 'ORD-' . now()->format('YmdHis')
+                . '-' . Str::upper(Str::random(5));
+
+            $shippingCost = $shipping->cost;
+
+            $orderId = DB::table('orders')->insertGetId([
+                'code' => $orderCode,
+                'user_id' => $request->user()->id,
+                'shipping_service_id' => $shipping->id,
+                'recipient_name' => $data['recipient_name'],
+                'phone' => $data['phone'],
+                'address' => $data['address'],
+                'shipping_courier' => $shipping->courier,
+                'shipping_service' => $shipping->service,
+                'shipping_eta' => $shipping->eta,
+                'subtotal' => $subtotal,
+                'shipping_cost' => $shippingCost,
+                'grand_total' => $subtotal + $shippingCost,
+                'status' => 'pending',
+                'ordered_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            // 4. Simpan detail pesanan dan kurangi stok
+            foreach ($quantities as $productId => $quantity) {
+                $product = $products[$productId];
+                $itemSubtotal = $product->price * $quantity;
+
+                DB::table('order_items')->insert([
+                    'order_id' => $orderId,
+                    'product_id' => $productId,
+                    'product_name' => $product->name,
+                    'price' => $product->price,
+                    'quantity' => $quantity,
+                    'subtotal' => $itemSubtotal,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
+                // Kurangi stok produk
+                DB::table('products')
+                    ->where('id', $productId)
+                    ->decrement('stock', $quantity);
+
+                // 5. Catat pergerakan stok
+                DB::table('stock_movements')->insert([
+                    'product_id' => $productId,
+                    'user_id' => $request->user()->id,
+                    'type' => 'OUT',
+                    'quantity' => $quantity,
+                    'unit_cost' => $product->price,
+                    'reference' => $orderCode,
+                    'note' => 'Checkout pesanan',
+                    'movement_at' => now(),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+
+            return $orderId;
+        });
+
+        // 6. Kirim response berhasil
+        $order = DB::table('orders')
+            ->where('id', $orderId)
+            ->first();
+
+        return response()->json([
+            'message' => 'Checkout berhasil.',
+            'data' => $order,
+        ], 201);
+    }
 }
